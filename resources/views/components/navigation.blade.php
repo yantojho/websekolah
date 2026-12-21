@@ -151,6 +151,9 @@
               <li class="{{ Request::is('galeri_video*') ? 'active' : '' }}">
                 <a href="{{ route('galeri_video') }}">Galeri Video</a>
               </li>
+              <li class="{{ Request::is('contact*') ? 'active' : '' }}">
+                <a href="{{ url('contact') }}#contact">Kontak</a>
+              </li>
             </ul>
           </li>
           
