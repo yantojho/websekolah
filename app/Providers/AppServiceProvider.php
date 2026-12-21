@@ -27,6 +27,14 @@ class AppServiceProvider extends ServiceProvider
             URL::forceScheme('https');
         }
 
+        // Sebagian server tidak punya ekstensi fileinfo (dan exec diblokir),
+        // sehingga validasi unggah gambar/PDF gagal menebak tipe file.
+        // Daftarkan penebak cadangan hanya bila fileinfo memang tidak tersedia.
+        if (!extension_loaded('fileinfo')) {
+            \Symfony\Component\Mime\MimeTypes::getDefault()
+                ->registerGuesser(new \App\Support\FallbackMimeTypeGuesser());
+        }
+
         // Data lonceng notifikasi pesan masuk di header admin.
         View::composer('layout_adm.app', function ($view) {
             $user = Auth::user();
