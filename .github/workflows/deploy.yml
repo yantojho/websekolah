@@ -1,7 +1,12 @@
 name: Deploy ke VPS
 
-# Deploy manual: buka tab Actions di GitHub -> "Deploy ke VPS" -> Run workflow.
-# Tidak berjalan otomatis saat push, jadi aman untuk produksi.
+# Deploy manual: GitHub -> Actions -> "Deploy ke VPS" -> Run workflow.
+# Tidak berjalan otomatis saat push.
+#
+# Secrets yang dibutuhkan:
+#   SSH_HOST, SSH_USER, SSH_PORT (opsional), SSH_PRIVATE_KEY, DEPLOY_PATH
+# Variables opsional (Settings -> Variables):
+#   DEPLOY_USER (default: www)  PHP_BIN (default: /www/server/php/84/bin/php)
 on:
   workflow_dispatch:
     inputs:
@@ -21,7 +26,6 @@ on:
         default: false
         type: boolean
 
-# Satu deploy pada satu waktu; deploy berikutnya menunggu, tidak dibatalkan.
 concurrency:
   group: deploy-vps
   cancel-in-progress: false
@@ -30,7 +34,7 @@ jobs:
   deploy:
     name: SSH deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Siapkan kunci SSH
@@ -45,7 +49,6 @@ jobs:
           chmod 700 ~/.ssh
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          # Catat host key server agar koneksi tidak bisa dibajak.
           ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
 
       - name: Deploy ke server
@@ -54,6 +57,8 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ secrets.SSH_PORT }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'www' }}
+          PHP_BIN: ${{ vars.PHP_BIN || '/www/server/php/84/bin/php' }}
           BRANCH: ${{ inputs.branch }}
           RUN_COMPOSER: ${{ inputs.run_composer }}
           RUN_MIGRATIONS: ${{ inputs.run_migrations }}
@@ -62,46 +67,25 @@ jobs:
           : "${SSH_PORT:=22}"
           ssh -p "$SSH_PORT" -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
             "$SSH_USER@$SSH_HOST" \
-            "bash -s -- '$DEPLOY_PATH' '$BRANCH' '$RUN_COMPOSER' '$RUN_MIGRATIONS'" <<'REMOTE'
+            "bash -s -- '$DEPLOY_PATH' '$BRANCH' '$RUN_COMPOSER' '$RUN_MIGRATIONS' '$DEPLOY_USER' '$PHP_BIN'" <<'REMOTE'
           set -euo pipefail
           DEPLOY_PATH="$1"
           BRANCH="$2"
           RUN_COMPOSER="$3"
           RUN_MIGRATIONS="$4"
+          DEPLOY_USER="$5"
+          PHP_BIN="$6"
 
           cd "$DEPLOY_PATH"
-          echo "==> Deploy $BRANCH di $DEPLOY_PATH"
+          echo "==> Deploy $BRANCH di $DEPLOY_PATH (user: $DEPLOY_USER, php: $PHP_BIN)"
 
-          # Mode maintenance; selalu dinyalakan lagi walau deploy gagal.
-          php artisan down --retry=60 || true
-          trap 'php artisan up || true' EXIT
+          # Script deploy dijalankan sebagai pemilik folder agar izin file tetap benar.
+          git config --global --add safe.directory "$DEPLOY_PATH" >/dev/null 2>&1 || true
 
-          echo "==> Ambil kode terbaru dari GitHub"
-          git fetch origin "$BRANCH"
-          git checkout "$BRANCH"
-          git pull --ff-only origin "$BRANCH"
+          ARGS=""
+          if [ "$RUN_COMPOSER" = "true" ]; then ARGS="$ARGS --composer"; fi
+          if [ "$RUN_MIGRATIONS" = "true" ]; then ARGS="$ARGS --migrate"; fi
 
-          if [ "$RUN_COMPOSER" = "true" ]; then
-            echo "==> composer install"
-            composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
-          fi
-
-          if [ "$RUN_MIGRATIONS" = "true" ]; then
-            echo "==> migrate (pastikan backup database sudah dibuat)"
-            php artisan migrate --force
-          fi
-
-          echo "==> Bersihkan & bangun cache"
-          php artisan optimize:clear
-          php artisan config:cache
-          php artisan route:cache
-          php artisan view:cache
-          php artisan storage:link || true
-          php artisan queue:restart || true
-
-          # Pastikan folder tulis tetap bisa ditulis web server.
-          chmod -R ug+rwx storage bootstrap/cache || true
-
-          php artisan up
-          echo "==> Selesai"
+          # deploy.sh mungkin belum ada di server -> tarik dulu sekali.
+          su -s /bin/bash "$DEPLOY_USER" -c "cd '$DEPLOY_PATH' && { [ -f deploy.sh ] || git pull --ff-only origin '$BRANCH'; } && PHP_BIN='$PHP_BIN' bash deploy.sh $ARGS"
           REMOTE

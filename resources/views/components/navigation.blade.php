@@ -145,6 +145,12 @@
               <li class="{{ Request::is('agenda*') ? 'active' : '' }}">
                 <a href="{{ url('agenda') }}">Agenda Sekolah</a>
               </li>
+              <li class="{{ Request::is('galeri_foto*') ? 'active' : '' }}">
+                <a href="{{ route('galeri_foto') }}">Galeri Foto</a>
+              </li>
+              <li class="{{ Request::is('galeri_video*') ? 'active' : '' }}">
+                <a href="{{ route('galeri_video') }}">Galeri Video</a>
+              </li>
             </ul>
           </li>
           

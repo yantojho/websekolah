@@ -18,7 +18,13 @@ class ImageOptimizer
     {
         $relativePath = ltrim(str_replace('\\', '/', trim($relativePath)), '/');
 
-        if ($relativePath === '' || str_contains($relativePath, '..')) {
+        // Nama file kosong (mis. "images/berita/"): jangan kembalikan alamat beranda,
+        // karena browser akan menampilkan ikon gambar rusak. Pakai logo sekolah.
+        if ($relativePath === '' || str_ends_with($relativePath, '/')) {
+            return asset('images/LOGO_SMK.png');
+        }
+
+        if (str_contains($relativePath, '..')) {
             return asset($relativePath);
         }
 
